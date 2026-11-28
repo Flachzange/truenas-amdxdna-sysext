@@ -81,10 +81,11 @@ fw_file="$firmware/npu.sbin.$fw_version"
 [[ -s $fw_file ]] || fail 'Expected Strix Point firmware missing'
 [[ -L $firmware/npu_7.sbin && $(readlink "$firmware/npu_7.sbin") == "npu.sbin.$fw_version" ]] || fail 'Unexpected upstream firmware symlink'
 modinfo -F firmware "$module" | grep -Fx 'amdnpu/17f0_10/npu_7.sbin' >/dev/null || fail 'Module does not advertise expected firmware'
-# The image metadata must match the original OS, not the build container.
-os_release="$work/rootfs/usr/lib/os-release"
-if [[ ! -f $os_release || -L $os_release ]]; then
-  os_release="$work/rootfs/etc/os-release"
+# Prefer /etc/os-release (systemd precedence); never follow an extracted
+# absolute symlink into the build container's own root filesystem.
+os_release="$work/rootfs/etc/os-release"
+if [[ -L $os_release || ! -f $os_release ]]; then
+  os_release="$work/rootfs/usr/lib/os-release"
 fi
 [[ -f $os_release && ! -L $os_release ]] || fail 'Original os-release missing'
 name=amdxdna-truenas
@@ -96,13 +97,25 @@ mkdir -p "$private" "$fw_dest" "$(dirname "$metadata")"
 (
   unset ID VERSION_ID SYSEXT_LEVEL
   source "$os_release"
-  [[ ${ID:-} =~ ^[a-zA-Z0-9._-]+$ && ${VERSION_ID:-} =~ ^[a-zA-Z0-9._-]+$ ]] || fail 'Invalid OS identity'
-  printf 'ID=%s\nVERSION_ID=%s\nARCHITECTURE=x86-64\n' "$ID" "$VERSION_ID"
-  if [[ -n ${SYSEXT_LEVEL:-} ]]; then
-    [[ $SYSEXT_LEVEL =~ ^[a-zA-Z0-9._-]+$ ]] || fail 'Invalid SYSEXT_LEVEL'
-    printf 'SYSEXT_LEVEL=%s\n' "$SYSEXT_LEVEL"
-  fi
+  # os-release permits missing VERSION_ID (and defaults ID to linux).
+  # Match actual values, rather than imposing our own version syntax.
+  # Double-quote and escape values using os-release shell-compatible syntax.
+  emit_os_field() {
+    local key=$1 value=$2
+    [[ $value != *$'\n'* && $value != *$'\r'* ]] || fail "Invalid multiline $key"
+    value=${value//\\/\\\\}
+    value=${value//\"/\\\"}
+    value=${value//\$/\\\$}
+    value=${value//\`/\\\`}
+    printf '%s="%s"\n' "$key" "$value"
+  }
+  emit_os_field ID "${ID:-linux}"
+  [[ -z ${VERSION_ID:-} ]] || emit_os_field VERSION_ID "$VERSION_ID"
+  [[ -z ${SYSEXT_LEVEL:-} ]] || emit_os_field SYSEXT_LEVEL "$SYSEXT_LEVEL"
+  printf 'ARCHITECTURE=x86-64\n'
 ) > "$metadata"
+printf 'Extension identity from %s:\n' "$os_release"
+cat "$metadata"
 install -m 0644 "$module" "$private/amdxdna.ko"
 install -m 0644 "$fw_file" "$fw_dest/npu_7.sbin"
 install -m 0644 "$work/upstream/firmware/amdnpu/LICENSE.amdnpu" "$private/LICENSE.amdnpu"
