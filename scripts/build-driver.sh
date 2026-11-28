@@ -130,6 +130,9 @@ install -m 0644 "$metadata" "$out/extension-release.$name"
 install -m 0755 "$project/scripts/test-sysext.sh" "$out/test-sysext.sh"
 install -m 0644 "$project/scripts/build-driver.sh" "$out/build-driver.sh"
 install -m 0644 "$project/versions.env" "$out/versions.env"
+for script in install uninstall preinit status common; do
+  install -m 0755 "$project/scripts/$script.sh" "$out/$script.sh"
+done
 # Include the exact corresponding upstream source and license materials.
 git -C "$work/upstream" archive --format=tar.gz --prefix=amdxdna-source/ "$DRIVER_COMMIT" > "$out/amdxdna-source.tar.gz"
 mksquashfs "$stage" "$out/$name.raw" -noappend -all-root -comp zstd -no-progress -processors 2
@@ -137,5 +140,5 @@ mksquashfs "$stage" "$out/$name.raw" -noappend -all-root -comp zstd -no-progress
 unsquashfs -cat "$out/$name.raw" "usr/lib/$name/amdxdna.ko" | cmp - "$module"
 unsquashfs -cat "$out/$name.raw" "usr/lib/firmware/updates/$KERNEL_RELEASE/amdnpu/17f0_10/npu_7.sbin" | cmp - "$fw_file"
 unsquashfs -cat "$out/$name.raw" "usr/lib/extension-release.d/extension-release.$name" | cmp - "$metadata"
-(cd "$out" && sha256sum amdxdna.ko modinfo.txt build-info.txt firmware-source.sha256 "extension-release.$name" test-sysext.sh build-driver.sh versions.env amdxdna-source.tar.gz "$name.raw" > SHA256SUMS)
-printf 'Built experimental sysext: %s/%s.raw\nNot installed or hardware-validated.\n' "$out" "$name"
+(cd "$out" && sha256sum amdxdna.ko modinfo.txt build-info.txt firmware-source.sha256 "extension-release.$name" test-sysext.sh build-driver.sh versions.env amdxdna-source.tar.gz "$name.raw" install.sh uninstall.sh preinit.sh status.sh common.sh > SHA256SUMS)
+printf 'Built experimental sysext: %s/%s.raw\nBoot persistence not hardware-validated.\n' "$out" "$name"
