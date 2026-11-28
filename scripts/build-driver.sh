@@ -9,7 +9,7 @@ trap 'rm -rf -- "$work"' EXIT
 out=$(realpath -m -- "${1:-$project/dist}")
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 [[ $(uname -m) == x86_64 ]] || fail 'x86_64 build environment required'
-for tool in curl git unsquashfs make modinfo sha256sum gcc; do
+for tool in curl git unsquashfs mksquashfs make modinfo sha256sum gcc; do
   command -v "$tool" >/dev/null || fail "Missing tool: $tool"
 done
 if [[ -n ${TRUENAS_UPDATE_FILE:-} ]]; then
@@ -21,7 +21,7 @@ fi
 printf '%s  %s\n' "$UPDATE_SHA256" "$update" | sha256sum --check --strict
 unsquashfs -no-xattrs -d "$work/outer" "$update" rootfs.squashfs
 [[ -s $work/outer/rootfs.squashfs ]] || fail 'rootfs.squashfs missing'
-unsquashfs -no-xattrs -d "$work/rootfs" "$work/outer/rootfs.squashfs" usr/src
+unsquashfs -no-xattrs -d "$work/rootfs" "$work/outer/rootfs.squashfs" usr/src usr/lib/os-release etc/os-release
 # Select the exact release, not a guessed TrueNAS header directory name.
 mapfile -t releases < <(find "$work/rootfs/usr/src" -path '*/include/config/kernel.release' -type f -print)
 matches=()
@@ -73,14 +73,56 @@ module="$work/module/amdxdna.ko"
 [[ -s $module ]] || fail 'Module missing'
 vermagic=$(modinfo -F vermagic "$module")
 [[ ${vermagic%% *} == "$KERNEL_RELEASE" ]] || fail "Unexpected vermagic: $vermagic"
-# Keep only explicitly requested firmware files from the same pinned snapshot.
-# Phase 1 checks only Strix Point. Actual firmware load remains a hardware test.
+# Package only the newer firmware name requested first by this driver.
+# Do not overwrite npu.sbin: the native 6.18 driver still needs that file.
 firmware="$work/upstream/firmware/amdnpu/17f0_10"
-[[ -s $firmware/npu.sbin.1.1.2.64 ]] || fail 'Expected Strix Point firmware missing'
+fw_version=1.1.2.64
+fw_file="$firmware/npu.sbin.$fw_version"
+[[ -s $fw_file ]] || fail 'Expected Strix Point firmware missing'
+[[ -L $firmware/npu_7.sbin && $(readlink "$firmware/npu_7.sbin") == "npu.sbin.$fw_version" ]] || fail 'Unexpected upstream firmware symlink'
+modinfo -F firmware "$module" | grep -Fx 'amdnpu/17f0_10/npu_7.sbin' >/dev/null || fail 'Module does not advertise expected firmware'
+# The image metadata must match the original OS, not the build container.
+os_release="$work/rootfs/usr/lib/os-release"
+if [[ ! -f $os_release || -L $os_release ]]; then
+  os_release="$work/rootfs/etc/os-release"
+fi
+[[ -f $os_release && ! -L $os_release ]] || fail 'Original os-release missing'
+name=amdxdna-truenas
+stage="$work/stage"
+private="$stage/usr/lib/$name"
+fw_dest="$stage/usr/lib/firmware/updates/$KERNEL_RELEASE/amdnpu/17f0_10"
+metadata="$stage/usr/lib/extension-release.d/extension-release.$name"
+mkdir -p "$private" "$fw_dest" "$(dirname "$metadata")"
+(
+  unset ID VERSION_ID SYSEXT_LEVEL
+  source "$os_release"
+  [[ ${ID:-} =~ ^[a-zA-Z0-9._-]+$ && ${VERSION_ID:-} =~ ^[a-zA-Z0-9._-]+$ ]] || fail 'Invalid OS identity'
+  printf 'ID=%s\nVERSION_ID=%s\nARCHITECTURE=x86-64\n' "$ID" "$VERSION_ID"
+  if [[ -n ${SYSEXT_LEVEL:-} ]]; then
+    [[ $SYSEXT_LEVEL =~ ^[a-zA-Z0-9._-]+$ ]] || fail 'Invalid SYSEXT_LEVEL'
+    printf 'SYSEXT_LEVEL=%s\n' "$SYSEXT_LEVEL"
+  fi
+) > "$metadata"
+install -m 0644 "$module" "$private/amdxdna.ko"
+install -m 0644 "$fw_file" "$fw_dest/npu_7.sbin"
+install -m 0644 "$work/upstream/firmware/amdnpu/LICENSE.amdnpu" "$private/LICENSE.amdnpu"
+install -m 0644 "$work/upstream/LICENSE" "$private/LICENSE.driver"
+# No base module tree, depmod index, initramfs or service is replaced.
 mkdir -p "$out"
 install -m 0644 "$module" "$out/amdxdna.ko"
 modinfo "$module" > "$out/modinfo.txt"
-printf 'truenas=%s\nkernel=%s\ndriver_commit=%s\nupdate_sha256=%s\ncompiler=%s\n' "$TRUENAS_RELEASE" "$KERNEL_RELEASE" "$DRIVER_COMMIT" "$UPDATE_SHA256" "$("$compiler" --version | head -n 1)" > "$out/build-info.txt"
-sha256sum "$firmware/npu.sbin.1.1.2.64" | awk '{print $1 "  npu.sbin.1.1.2.64"}' > "$out/firmware-source.sha256"
-(cd "$out" && sha256sum amdxdna.ko modinfo.txt build-info.txt firmware-source.sha256 > SHA256SUMS)
-printf 'Built candidate module: %s/amdxdna.ko\nNot installed or hardware-validated.\n' "$out"
+printf 'truenas=%s\nkernel=%s\ndriver_commit=%s\nupdate_sha256=%s\ncompiler=%s\nexpected_firmware=%s\n' "$TRUENAS_RELEASE" "$KERNEL_RELEASE" "$DRIVER_COMMIT" "$UPDATE_SHA256" "$("$compiler" --version | head -n 1)" "$fw_version" > "$out/build-info.txt"
+sha256sum "$fw_file" | awk '{print $1 "  npu_7.sbin"}' > "$out/firmware-source.sha256"
+install -m 0644 "$metadata" "$out/extension-release.$name"
+install -m 0755 "$project/scripts/test-sysext.sh" "$out/test-sysext.sh"
+install -m 0644 "$project/scripts/build-driver.sh" "$out/build-driver.sh"
+install -m 0644 "$project/versions.env" "$out/versions.env"
+# Include the exact corresponding upstream source and license materials.
+git -C "$work/upstream" archive --format=tar.gz --prefix=amdxdna-source/ "$DRIVER_COMMIT" > "$out/amdxdna-source.tar.gz"
+mksquashfs "$stage" "$out/$name.raw" -noappend -all-root -comp zstd -no-progress -processors 2
+# Verify image content independently of staging.
+unsquashfs -cat "$out/$name.raw" "usr/lib/$name/amdxdna.ko" | cmp - "$module"
+unsquashfs -cat "$out/$name.raw" "usr/lib/firmware/updates/$KERNEL_RELEASE/amdnpu/17f0_10/npu_7.sbin" | cmp - "$fw_file"
+unsquashfs -cat "$out/$name.raw" "usr/lib/extension-release.d/extension-release.$name" | cmp - "$metadata"
+(cd "$out" && sha256sum amdxdna.ko modinfo.txt build-info.txt firmware-source.sha256 "extension-release.$name" test-sysext.sh build-driver.sh versions.env amdxdna-source.tar.gz "$name.raw" > SHA256SUMS)
+printf 'Built experimental sysext: %s/%s.raw\nNot installed or hardware-validated.\n' "$out" "$name"

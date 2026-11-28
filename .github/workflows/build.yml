@@ -16,10 +16,14 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl git build-essential gcc-14 gcc-13 gcc-12 kmod squashfs-tools flex bison libelf-dev libssl-dev bc dwarves python3
       - uses: actions/checkout@v4
-      - name: Build candidate
+      - name: Check shell syntax
+        run: |
+          bash -n scripts/build-driver.sh
+          bash -n scripts/test-sysext.sh
+      - name: Build candidate and system extension
         run: bash scripts/build-driver.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: amdxdna-candidate-6.18.52-production-truenas
+          name: amdxdna-sysext-6.18.52-production-truenas
           path: dist/
           if-no-files-found: error
