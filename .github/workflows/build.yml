@@ -1,0 +1,25 @@
+name: Build XDNA candidate
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 45
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential gcc-14 gcc-13 gcc-12 kmod squashfs-tools flex bison libelf-dev libssl-dev bc dwarves python3
+      - uses: actions/checkout@v4
+      - name: Build candidate
+        run: bash scripts/build-driver.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: amdxdna-candidate-6.18.52-production-truenas
+          path: dist/
+          if-no-files-found: error
