@@ -1,6 +1,6 @@
 # Project constraints
 - Keep the host appliance unchanged: no developer mode, apt, DKMS, or manual firmware replacement on TrueNAS.
-- Temporary activation, inference and rollback validated on build #4. Phase 4 implements opt-in persistence. Never execute host activation, rollback, installation or reboot without explicit approval. Do not claim persistent boot validation before an actual reboot test.
+- Temporary activation, inference and rollback validated on build #4. Opt-in persistence and successful activation after one reboot were validated on build #5. Full uninstall, kernel-update fallback and crash recovery remain untested on hardware. Never execute host activation, rollback, installation or reboot without explicit approval. Do not claim persistent boot validation before an actual reboot test.
 - Pin TrueNAS image checksum and driver commit. Keep the matching firmware from the same snapshot; do not track latest independently.
 - Require original kernel headers and Module.symvers; never suppress modpost errors or force module loading.
 - Sysext must be gated by exact kernel release and validated against module signature policy, firmware search order, boot timing and existing extensions. Prefer no global module index changes unless strictly required and verified.

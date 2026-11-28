@@ -1,6 +1,6 @@
 # TrueNAS AMD XDNA sysext — experimental
 
-Target: TrueNAS 27.0.0-RC.1, kernel `6.18.52-production+truenas`, AMD Strix Point PCI 1022:17f0 rev 10. Native firmware 1.0.0.63; candidate 1.1.2.64. Phase 1 CI build [#2](https://github.com/Flachzange/truenas-amdxdna-sysext/actions/runs/46123507043) succeeded. CI build [#4](https://github.com/Flachzange/truenas-amdxdna-sysext/actions/runs/46124434897) was hardware-tested on a Minisforum N5 Pro: activation, firmware 1.1.2.64, FastFlowLM inference (875 completed NPU submissions, zero errors), and rollback to native firmware 1.0.0.63 succeeded. Persistent boot activation is **not yet validated**.
+Target: TrueNAS 27.0.0-RC.1, kernel `6.18.52-production+truenas`, AMD Strix Point PCI 1022:17f0 rev 10. Native firmware 1.0.0.63; candidate 1.1.2.64. Phase 1 CI build [#2](https://github.com/Flachzange/truenas-amdxdna-sysext/actions/runs/46123507043) succeeded. CI build [#4](https://github.com/Flachzange/truenas-amdxdna-sysext/actions/runs/46124434897) was hardware-tested on a Minisforum N5 Pro: activation, firmware 1.1.2.64, FastFlowLM inference (875 completed NPU submissions, zero errors), and rollback to native firmware 1.0.0.63 succeeded. CI build [#5](https://github.com/Flachzange/truenas-amdxdna-sysext/actions/runs/46126159635) was installed persistently and activated successfully after a TrueNAS reboot on 2026-11-28. See [hardware validation](VALIDATION.md). This is an experimental prerelease for the exact target below, not general TrueNAS support.
 
 ## Build
 
@@ -36,7 +36,7 @@ Rollback (stop NPU clients first):
 sudo bash test-sysext.sh rollback
 ```
 
-A normal reboot removes the /run image and restores the native driver; it is the fallback if rollback fails. These were validated for build #4 on the above hardware, not on other platforms or newer builds. The test is specifically for the known single rev 10 NPU; other systems need separate validation.
+Without an enabled persistent PREINIT hook, a normal reboot removes the /run image and restores the native driver; it is the fallback if rollback fails. These were validated for build #4 on the above hardware, not on other platforms or newer builds. The test is specifically for the known single rev 10 NPU; other systems need separate validation.
 
 ## Persistent installation (experimental)
 
@@ -64,11 +64,11 @@ Uninstall (stop NPU clients first):
 sudo bash /mnt/tank/.amdxdna-truenas/uninstall.sh
 ```
 
-Disables the hook before rollback, removes only the matching task and known project files. If rollback fails, files remain and hook stays disabled; stop clients and retry, or reboot then retry. If registration fails, staged files remain for inspection/uninstall. No host activation or boot ordering has been tested for this persistent installer.
+Disables the hook before rollback, removes only the matching task and known project files. If rollback fails, files remain and hook stays disabled; stop clients and retry, or reboot then retry. If registration fails, staged files remain for inspection/uninstall. Persistent installation and activation on one reboot were confirmed on build #5. Full uninstall, kernel-update handling and interrupted-activation recovery have not been tested on hardware.
 
 ## Releases
 
-Normal CI only uploads artifacts. Manual workflow dispatch with `publish_prerelease=true` creates the self-contained v0.1.0 prerelease and SHA256 file after build success. Do not publish or promote as stable until the persistent boot path is verified. No automatic updates.
+Normal CI only uploads artifacts. Manual workflow dispatch with `publish_prerelease=true` creates the self-contained v0.1.0 prerelease and SHA256 file after build success. The persistent boot path has been verified on the target system; publish only as a prerelease. Download the archive and its .sha256 file from the Releases page, verify the archive checksum, then extract and follow the installation instructions. No automatic updates.
 
 ## Sources
 
@@ -82,8 +82,8 @@ Normal CI only uploads artifacts. Manual workflow dispatch with `publish_prerele
 ## Next gates
 
 1. Temporary hardware activation, rollback and FastFlowLM inference: completed on build #4.
-2. CI verification of persistent installation package.
-3. Persistent installation, reboot, status and uninstall validation on hardware.
-4. Manual release after verification.
+2. CI verification, persistent installation, reboot and status: completed on build #5.
+3. Manual v0.1.0 prerelease publication.
+4. Remaining hardware tests: full uninstall, kernel mismatch after update, crash latch and recovery, repeated reboots and inference after persistent boot; verify coexistence with other extensions before supporting them.
 
 The upstream driver is GPL-2.0; AMD firmware redistribution is allowed in unmodified binary form with its license notice. Source and notices accompany the CI artifact. Project-specific licensing remains open before production release.
