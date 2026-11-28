@@ -33,10 +33,20 @@ done
 [[ ${#matches[@]} == 1 ]] || fail "Expected exactly one header tree for $KERNEL_RELEASE; found ${#matches[@]}"
 headers=${matches[0]}
 [[ -s $headers/Module.symvers ]] || fail 'Original Module.symvers missing; do not substitute modules_prepare'
-[[ -s $headers/.config ]] || fail 'Original kernel .config missing'
-# Reject mismatched compiler major where the kernel records a GCC version.
-cc_text=$(sed -n 's/^CONFIG_CC_VERSION_TEXT="\(.*\)"$/\1/p' "$headers/.config")
-gcc_version=$(sed -n 's/^CONFIG_GCC_VERSION=\([0-9]*\)$/\1/p' "$headers/.config")
+# Packaged kernel headers need not ship .config. External Kbuild uses the
+# original generated auto.conf/autoconf.h; do not regenerate configuration.
+config="$headers/include/config/auto.conf"
+[[ -s $config ]] || fail 'Original generated include/config/auto.conf missing'
+[[ -s $headers/include/generated/autoconf.h ]] || fail 'Original generated autoconf.h missing'
+printf 'Using prepared kernel headers: %s\n' "$headers"
+# CONFIG_GCC_VERSION is numeric in auto.conf. Compiler description is
+# diagnostic only and may also be shipped in cc-version-text.
+cc_text=$(sed -n 's/^CONFIG_CC_VERSION_TEXT=//p' "$config")
+if [[ -z $cc_text && -s $headers/include/config/cc-version-text ]]; then
+  cc_text=$(<"$headers/include/config/cc-version-text")
+fi
+gcc_version=$(sed -n 's/^CONFIG_GCC_VERSION=\([0-9]*\)$/\1/p' "$config")
+printf 'Kernel compiler: %s (CONFIG_GCC_VERSION=%s)\n' "$cc_text" "$gcc_version"
 if [[ $gcc_version =~ ^[0-9]+$ && $gcc_version -gt 0 ]]; then
   major=$((gcc_version / 10000))
   compiler=${CC:-gcc-$major}
